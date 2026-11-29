@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Automating Commercial Coffee Roasting</title>
+<meta name="description" content="RoastSight: a live bean color and first crack detector built during my summer internship at Moksha Coffee.">
+<meta property="og:title" content="Automating Commercial Coffee Roasting — my summer internship at Moksha Coffee">
+<meta property="og:description" content="Reads bean color in real time during the roast and detects first crack, so roasts stop at the exact color and flavor profile.">
+<meta property="og:image" content="https://ashwinitty.github.io/roastsight/img/f66.jpg">
+<meta property="og:url" content="https://ashwinitty.github.io/roastsight/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a clean engineering case study, light and compact
+   IDEA: a well-kept lab notebook page with a roast-color strip as its spine
+   PICTURE: the demo video up top, real build photos throughout
+   COLOUR and TYPE: white and warm grey, detector red accent, Agtron roast scale; Inter Tight + Inter
+   LAYOUT: tight bands, two-column where it helps, consistent 8px radii */
+:root{color-scheme:light;--bg:#ffffff;--soft:#f6f5f3;--ink:#1b1714;--mute:#615a55;--line:#e7e3df;--red:#d7262e;--redInk:#b81d24;
+--roast:linear-gradient(90deg,#778261,#a2784e,#7b5233,#5c3826,#45271d,#2d1c15,#140c09)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;line-height:1.12;text-wrap:balance;margin:0;letter-spacing:-.015em}
+h1{font-size:clamp(32px,4.2vw,48px);font-weight:800}
+h2{font-size:clamp(24px,2.6vw,32px);font-weight:750}
+h3{font-size:18px;font-weight:700;margin-bottom:4px}
+p{margin:0 0 .8em;max-width:70ch}
+img{display:block;max-width:100%}
+.wrap{max-width:1160px;margin:0 auto}
+.band{padding:clamp(28px,3.5vw,48px) max(4vw,16px)}
+.band+.band{border-top:1px solid var(--line)}
+.alt{background:var(--soft)}
+.scale{height:4px;background:var(--roast)}
+.sub{color:var(--mute);margin-top:8px}
+.lead .sub,.crackgrid .sub,.final .sub{color:inherit;margin-top:12px}
+nav{position:sticky;top:0;z-index:5;background:#fffffff0;backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:2px;align-items:center;padding:0 max(4vw,16px);overflow-x:auto}
+nav b{flex:none;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:800;margin-right:auto;white-space:nowrap;padding:12px 12px 12px 0}
+nav a{flex:none;color:var(--mute);text-decoration:none;padding:12px 10px;font-size:14px;border-bottom:2px solid transparent}
+nav a:hover,nav a:focus-visible{color:var(--ink);border-color:var(--red);outline:none}
+@media(max-width:900px){nav{position:static}}
+/* hero */
+.hero .wrap{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr);gap:clamp(20px,3vw,40px);align-items:center}
+.hero p{font-size:17px;color:#3d3632;margin-top:14px}
+.client{display:inline-flex;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--redInk);margin-bottom:10px}
+.client i{width:8px;height:8px;border-radius:50%;background:var(--red)}
+.video{border-radius:10px;overflow:hidden;background:#000;box-shadow:0 12px 32px -14px #0006}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.facts span{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:13px;color:#3d3632}
+@media(max-width:820px){.hero .wrap{grid-template-columns:1fr}}
+/* two-column sections */
+.lead,.crackgrid,.final{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3.5vw,48px);align-items:start}
+.final{align-items:center}
+@media(max-width:820px){.lead,.crackgrid,.final{grid-template-columns:1fr}}
+.meter{border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--bg)}
+.meter .bar{height:22px;border-radius:4px;background:var(--roast);position:relative}
+.meter .bar span{position:absolute;top:-5px;bottom:-5px;width:3px;background:var(--red);border-radius:2px;left:8%;animation:roast 9s ease-in-out infinite alternate;box-shadow:0 0 0 2px #fff}
+.stops{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:10px;font-size:12.5px;line-height:1.25;color:var(--mute);text-align:center}
+.stops i{display:block;height:10px;border-radius:2px;margin-bottom:4px}
+.stops b{display:block;color:var(--ink);font-weight:600;font-size:13px}
+.src{font-size:12.5px;color:var(--mute);margin:8px 0 0}
+@keyframes roast{to{left:78%}}
+@media(prefers-reduced-motion:reduce){.meter .bar span{animation:none;left:60%}}
+.cmp{width:100%;border-collapse:collapse;margin-top:16px;font-size:14.5px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.cmp th,.cmp td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.cmp thead th{background:var(--soft);font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700}
+.cmp td:last-child,.cmp th:last-child{background:#fdf1f1}
+.cmp td:first-child{color:var(--mute);white-space:nowrap}
+@media(max-width:600px){.cmp td:first-child{white-space:normal}}
+/* first crack */
+.devbar{height:22px;border-radius:4px;background:linear-gradient(90deg,#7b5233,#5c3826,#45271d,#2d1c15);position:relative;margin-top:26px}
+.fc{position:absolute;left:0;top:-22px;font-style:normal;font-size:12.5px;font-weight:600;color:var(--redInk);white-space:nowrap}
+.fc::after{content:"";position:absolute;left:0;top:19px;width:3px;height:30px;background:var(--red);border-radius:2px}
+.devlab{display:flex;justify-content:space-between;gap:16px;margin-top:8px;font-size:12.5px;color:var(--mute)}
+.devlab span:last-child{text-align:right}.devlab b{color:var(--ink);font-size:14px}
+.dev img{border-radius:8px;margin-top:14px;border:1px solid var(--line)}
+/* parts */
+.parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:14px;margin-top:20px}
+.part{background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.part img{aspect-ratio:16/10;object-fit:cover;width:100%}
+.part div{padding:12px 14px 14px}
+.part h3{font-size:16px}
+.part p{font-size:14px;color:var(--mute);margin:4px 0 0}
+.mine{margin-top:20px;border:1px solid var(--line);border-left:3px solid var(--red);border-radius:8px;padding:16px 18px;background:var(--bg)}
+.minegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:16px;margin-top:10px}
+.minegrid b{display:block;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:16px}
+.minegrid span{display:inline-block;margin:4px 0 6px;font-size:12px;font-weight:600;color:var(--redInk);background:#fdf1f1;border-radius:4px;padding:2px 8px}
+.minegrid p{font-size:14px;color:var(--mute);margin:0}
+/* timeline */
+.step{display:grid;grid-template-columns:96px minmax(0,1fr);gap:clamp(14px,2.5vw,28px);padding:22px 0;border-top:1px solid var(--line)}
+.step:first-of-type{margin-top:16px}
+.tag{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:800;font-size:30px;line-height:1;color:var(--redInk)}
+.tag small{display:block;font:500 13px Inter,system-ui,sans-serif;color:var(--mute);margin-top:6px}
+.chip{display:inline-block;height:8px;width:44px;border-radius:2px;margin-top:10px}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:12px 0}
+.shots figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.shots img{aspect-ratio:4/3;object-fit:contain;width:100%;padding:6px}
+.shots figure.photo img{object-fit:cover;padding:0}
+.shots figcaption{font-size:12.5px;color:var(--mute);padding:6px 8px;border-top:1px solid var(--line)}
+.why{background:var(--soft);border-radius:6px;padding:10px 14px;font-size:15px}
+.why b{color:var(--redInk);margin-right:6px}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:600px){.step{grid-template-columns:1fr;gap:8px}}
+/* final */
+.final img{border-radius:8px;width:100%}
+.final ul{padding-left:1.1em;margin:0}.final li{margin-bottom:4px}
+.gallery{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;margin-top:20px}
+.gallery figure{flex:0 0 min(70%,300px);scroll-snap-align:start;margin:0}
+.gallery img{border-radius:6px;aspect-ratio:16/9;object-fit:cover;width:100%}
+.gallery figcaption{font-size:13px;color:var(--mute);margin-top:4px}
+.gnav{display:flex;gap:6px;margin-top:6px}
+.gnav button{min-width:44px;min-height:40px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;cursor:pointer}
+.gnav button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.next{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-top:14px}
+.next div{border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.next p{font-size:14.5px;color:var(--mute);margin:4px 0 0}
+footer{border-top:1px solid var(--line);color:var(--mute);font-size:13px;padding:16px max(4vw,16px)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+@media(max-width:600px){.stops{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:10px}}
+</style>
+</head>
+<body>
+<div class="scale" aria-hidden="true"></div>
+<nav><div class="wrap">
+  <b>RoastSight</b>
+  <a href="#why">The problem</a><a href="#crack">First crack</a><a href="#system">The system</a><a href="#enclosures">Enclosures</a><a href="#final">Final build</a><a href="#next">What's next</a>
+</div></nav>
+
+<header class="band hero"><div class="wrap">
+  <div>
+    <div class="client"><i></i>My Summer Internship at Moksha Coffee</div>
+    <h1>Automating Commercial Coffee Roasting</h1>
+    <p><strong>RoastSight</strong> is an automatic color detector. A camera, an LED ring and a CM4 processor board read the color of the beans continuously during a live roast, so the roast can be stopped at exactly the right color.</p>
+    <div class="facts"><span>Fusion 360 enclosures</span><span>EasyEDA Pro PCBs</span><span>Live color, in real time</span><span>First crack detection</span><span>Custom CM4 carrier board</span><span>Adjustable LED ring</span></div>
+  </div>
+  <div class="video">
+    <video controls playsinline preload="metadata" poster="img/poster.jpg">
+      <source src="demo.mp4" type="video/mp4">
+    </video>
+  </div>
+</div></header>
+
+<section class="band" id="why"><div class="wrap lead">
+  <div>
+    <h2>Roasters measure color after the fact. We measure it live.</h2>
+    <p class="sub">Commercial roasters check roast color with an Agtron meter. It's an NIR spectrometer that costs thousands of dollars, and it measures a static sample once the roast is already finished. By then, if the color is off, the batch is done.</p>
+    <p>Our prototype, and the product it's leading to, reads bean color through the roaster's sight glass in real time while the roast is running. That means the roast can be stopped the moment the beans reach the target color, rather than finding out afterward.</p>
+    </div>
+  <div>
+    <div class="meter" role="img" aria-label="Bean color scale from green bean through cinnamon, city, full city, Vienna, French and Italian roast">
+      <div class="bar"><span></span></div>
+      <div class="stops" id="stops"></div>
+      <p class="src">Colors follow a published Agtron roast scale palette (colorswall.com).</p>
+    </div>
+    <table class="cmp">
+      <thead><tr><th></th><th>Agtron meter</th><th>RoastSight</th></tr></thead>
+      <tbody>
+        <tr><td>When it measures</td><td>After the roast</td><td>Live, during the roast</td></tr>
+        <tr><td>How</td><td>NIR spectrometer, static sample</td><td>Camera, LED ring and CM4 board through the sight glass</td></tr>
+        <tr><td>Stops the roast on color</td><td>No</td><td>Yes</td></tr>
+        <tr><td>Detects first crack</td><td>No</td><td>Yes</td></tr>
+        <tr><td>Cost</td><td>Thousands of dollars</td><td>Low-cost hardware</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div></section>
+
+<section class="band alt" id="crack"><div class="wrap">
+  <div class="crackgrid">
+    <div>
+      <h2>Visual Model to detect Color and Audio Model to detect First-Crack to ensure right taste and color of the coffee</h2>
+      <p class="sub">First crack is the audible pop when moisture inside the beans turns to steam and splits them open. It's one of the most important milestones in a roast, because the time the coffee spends after first crack, its development time, shapes the taste profile.</p>
+      <p>RoastSight listens for first crack with a microphone, marks when it starts and counts the cracks as they come. Together with live color, that helps roasters stop at the right color and land on the taste profile they're aiming for.</p>
+    </div>
+    <div class="dev" role="img" aria-label="Development time after first crack: shorter tends floral and fruity, longer tends chocolaty">
+      <div class="devbar"><i class="fc">First crack</i></div>
+      <div class="devlab"><span>Shorter development<br><b>Floral · fruity</b></span><span>Longer development<br><b>Chocolaty · rich</b></span></div>
+      <img src="img/f116.jpg" alt="Dashboard showing cracks detected during a live roast">
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="system"><div class="wrap">
+  <h2>What's in the demo</h2>
+  <p class="sub">Each piece below appears in the video. Together they close the loop from seeing and hearing the beans to adjusting the heat.</p>
+  <div class="parts" id="parts"></div>
+  <div class="mine">
+    <h3>What I designed</h3>
+    <div class="minegrid">
+      <div><b>Mechanical design</b><span>Fusion 360</span><p>Every enclosure, from the V1 camera tube through V2 to the final housing, plus mounts and internal standoffs, modeled and printed.</p></div>
+      <div><b>CM4 carrier board</b><span>EasyEDA Pro</span><p>Schematic, component selection, PCB layout and routing, then ordering the fabricated boards.</p></div>
+      <div><b>LED ring board</b><span>EasyEDA Pro</span><p>Schematic, layout and routing of the adjustable ring around the lens, through to ordering.</p></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt" id="enclosures"><div class="wrap">
+  <h2>The enclosure took three tries</h2>
+  <p class="sub">I designed every version in Fusion 360. The electronics came together relatively quickly. The housing was harder: it has to hold a camera steady against a hot, vibrating drum, keep stray light out, and be easy for a roaster to mount and remove.</p>
+  
+  <article class="step">
+    <div class="tag">V1<small>Camera tube</small><span class="chip" style="background:#a2784e"></span></div>
+    <div>
+      <h3>A cylinder that points straight at the glass</h3>
+      <p>The first housing was a printed tube with the camera module bolted to an internal bracket at one end, a bayonet lock on the front flange to attach to the roaster, and a rear port for the cable. The split shell opens lengthwise for access to the board.</p>
+      <div class="shots">
+        <figure><img src="img/v1-tube-iso.jpg" alt="V1 tube enclosure opened, camera bracket at front"><figcaption>Open shell, camera on its bracket</figcaption></figure>
+        <figure><img src="img/v1-tube-closed.jpg" alt="V1 tube closed with bayonet flange"><figcaption>Closed, with bayonet flange</figcaption></figure>
+        <figure><img src="img/v1-tube-end.jpg" alt="V1 tube front face with keyed opening"><figcaption>Keyed front opening</figcaption></figure>
+      </div>
+      <div class="why"><b>Why we moved on:</b>The focus ring. Designing a way to adjust and hold the lens focus inside the tube proved difficult, and getting a consistently sharp image through the sight glass is the whole job.</div>
+    </div>
+  </article>
+
+  <article class="step">
+    <div class="tag">V2<small>Twist-lock body</small><span class="chip" style="background:#7b5233"></span></div>
+    <div>
+      <h3>A flatter body with a twist-lock sensor port</h3>
+      <p>The second design flattened everything into an oval body that sits against the roaster face. A twist-lock port at the top takes the optics module, with spring-loaded pogo pins for the electrical connection, and the inside of the lid is laid out with standoffs for the boards. It was printed in black with a red locking ring.</p>
+      <div class="shots">
+        <figure class="photo"><img src="img/v2-printed.jpg" alt="Printed V2 enclosure in black with red ring"><figcaption>Printed prototype</figcaption></figure>
+        <figure><img src="img/v2-assembly.jpg" alt="V2 CAD with optics module installed"><figcaption>Optics module locked in</figcaption></figure>
+        <figure><img src="img/v2-port-b.jpg" alt="V2 twist-lock port detail"><figcaption>Twist-lock port</figcaption></figure>
+        <figure><img src="img/v2-shell-interior.jpg" alt="Inside of V2 shell with board standoffs"><figcaption>Shell interior and standoffs</figcaption></figure>
+      </div>
+      <div class="why"><b>Why we moved on:</b>This one was much closer to what we wanted, but the enclosure was too large and visually unappealing for something that sits on the front of a commercial roaster.</div>
+    </div>
+  </article>
+</div></section>
+
+<section class="band" id="final"><div class="wrap">
+  <div class="final">
+    <img src="img/f66.jpg" alt="Final detector: grey body with red front and lit LED ring around the lens">
+    <div>
+      <div class="tag" style="margin-bottom:10px">Final</div>
+      <h2>Lens, light and electronics in one piece</h2>
+      <p class="sub">The final detector keeps V2's approach but in a much smaller, cleaner body. The lens sits at the center of a lit LED ring on a red front cover, with a custom CM4 carrier board inside the grey body and a single braided cable out the top.</p>
+      <ul>
+        <li>Lighting is built in, and the ring's brightness can be adjusted to suit each roaster's glass.</li>
+        <li>A fixed lens mount keeps the camera aligned with the sight glass.</li>
+        <li>A calibration tile in the camera's view corrects color readings as they come in.</li>
+        <li>Readings stream to a dashboard alongside temperature, rate of rise and crack count.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="gallery" id="gallery" tabindex="0" aria-label="Final build stills"></div>
+  <div class="gnav"><button type="button" id="prev" aria-label="Previous">←</button><button type="button" id="nxt" aria-label="Next">→</button></div>
+</div></section>
+
+<section class="band alt" id="next"><div class="wrap">
+  <h2>What's next</h2>
+  <div class="next">
+    <div><h3>More roasts</h3><p>Log color curves across many roasts and origins and compare live readings against Agtron numbers.</p></div>
+    <div><h3>Closer control</h3><p>Develop the experimental predictive model so color, not just temperature, guides the heat plan.</p></div>
+    <div><h3>Production housing</h3><p>Move from printed parts toward a housing that suits daily use beside a hot roaster.</p></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>RoastSight · built during my summer internship at Moksha Coffee</span>
+  <span>Video and photos from the 2026 demo build</span>
+</div></footer>
+
+<script>
+{
+const parts=[
+ ['f66.jpg','Detector enclosure','Camera behind an LED ring, aimed through the roaster’s sight glass.'],
+ ['f74.jpg','CM4 carrier board','Custom board for a Raspberry Pi Compute Module 4 that runs the camera and lighting. Designed, routed and ordered in EasyEDA Pro.'],
+ ['f88.jpg','Adjustable LED ring','Ring board around the lens; brightness is tuned to the roaster’s glass. Designed, routed and ordered in EasyEDA Pro.'],
+ ['f20.jpg','Calibration target','A reference tile in view lets readings correct for lighting.'],
+ ['f98.jpg','Raspberry Pi 5 PID','Runs the heat control loop for the roaster.'],
+ ['f105.jpg','Solid state relay','Switches the roaster’s heater on the PID’s command.'],
+ ['f110.jpg','Live bean color','Dashboard plots bean color next to temperature through the roast.'],
+ ['f116.jpg','Crack detection','A microphone counts cracks and marks when first crack begins.']
+];
+document.getElementById('parts').innerHTML=parts.map(([i,t,d])=>`<div class="part"><img loading="lazy" src="img/${i}" alt="${t}"><div><h3>${t}</h3><p>${d}</p></div></div>`).join('');
+const st=[['#778261','Green','bean'],['#a2784e','Cinnamon','light'],['#7b5233','City','medium'],['#5c3826','Full City','med-dark'],['#45271d','Vienna','dark'],['#2d1c15','French','darker'],['#140c09','Italian','darkest']];
+document.getElementById('stops').innerHTML=st.map(([c,n,l])=>`<span><i style="background:${c}"></i><b>${n}</b>${l}</span>`).join('');
+const gal=[['f2.jpg','Detector lit and running'],['f40.jpg','Mounted beside the drum roaster'],['f56.jpg','Live roast dashboard'],['f20.jpg','Sight glass view with calibration tile'],['f116.jpg','Cracks detected mid-roast']];
+const g=document.getElementById('gallery');
+g.innerHTML=gal.map(([i,c])=>`<figure><img loading="lazy" src="img/${i}" alt="${c}"><figcaption>${c}</figcaption></figure>`).join('');
+const go=d=>{const w=g.firstElementChild.getBoundingClientRect().width+14;g.scrollBy({left:d*w,behavior:'smooth'})};
+document.getElementById('prev').addEventListener('click',()=>go(-1));
+document.getElementById('nxt').addEventListener('click',()=>go(1));
+g.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();go(1)}if(e.key==='ArrowLeft'){e.preventDefault();go(-1)}});
+}
+</script>
+</body>
+</html>
